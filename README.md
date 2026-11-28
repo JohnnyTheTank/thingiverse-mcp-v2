@@ -400,6 +400,10 @@ npm run inspect      # MCP Inspector against dist/index.js
 
 ## ⚠️ Known Limitations
 
+- **Thingiverse bot protection:** `api.thingiverse.com` sits behind Cloudflare, which at times answers API requests
+  with a bot challenge (HTTP 403, "Just a moment..."), even with a valid token. The server reports this as a clear
+  tool error instead of a permissions problem. It does not try to get around the challenge; retry later, or ask
+  Thingiverse support to allow API traffic for your app.
 - **Refresh tokens and authorization codes:**
   - Refresh tokens are stateless and cannot be revoked one by one. Rotating `AUTH_SECRET` revokes all of them.
   - Single use of authorization codes is enforced per process. With several replicas, rely on PKCE and the
