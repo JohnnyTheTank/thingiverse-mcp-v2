@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/thingiverse-mcp-v2?color=CB3837&logo=npm)](https://www.npmjs.com/package/thingiverse-mcp-v2)
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-1C1917)](https://modelcontextprotocol.io/specification/2026-07-28)
-[![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node.js >= 22](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![CI](https://github.com/JohnnyTheTank/thingiverse-mcp-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/JohnnyTheTank/thingiverse-mcp-v2/actions/workflows/ci.yml)
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
@@ -46,7 +46,7 @@ It runs in two modes:
 > apps allow at most 10 users.
 
 The server is published on npm as [`thingiverse-mcp-v2`](https://www.npmjs.com/package/thingiverse-mcp-v2) and
-runs with `npx` (Node.js 20 or later), so there is nothing to build. Add it to your client:
+runs with `npx` (Node.js 22 or later), so there is nothing to build. Add it to your client:
 
 <details>
 <summary><b>Claude Code</b></summary>
