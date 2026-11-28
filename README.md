@@ -1,5 +1,6 @@
 # Thingiverse MCP Server — 3D-Printable Models for AI Assistants
 
+[![npm version](https://img.shields.io/npm/v/thingiverse-mcp-v2?color=CB3837&logo=npm)](https://www.npmjs.com/package/thingiverse-mcp-v2)
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-1C1917)](https://modelcontextprotocol.io/specification/2026-07-28)
 [![Node.js >= 20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
@@ -44,23 +45,14 @@ It runs in two modes:
 > [thingiverse.com/apps/create](https://www.thingiverse.com/apps/create) and copy its access token. Unpublished
 > apps allow at most 10 users.
 
-Build the server once (Node.js 20 or later):
-
-```bash
-git clone https://github.com/JohnnyTheTank/thingiverse-mcp-v2.git
-cd thingiverse-mcp-v2
-npm install
-npm run build
-```
-
-Then add it to your client. In the examples below, replace `/path/to/thingiverse-mcp-v2` with the folder you cloned
-into.
+The server is published on npm as [`thingiverse-mcp-v2`](https://www.npmjs.com/package/thingiverse-mcp-v2) and
+runs with `npx` (Node.js 20 or later), so there is nothing to build. Add it to your client:
 
 <details>
 <summary><b>Claude Code</b></summary>
 
 ```bash
-claude mcp add thingiverse --env THINGIVERSE_TOKEN=your-token -- node /path/to/thingiverse-mcp-v2/dist/index.js
+claude mcp add thingiverse --env THINGIVERSE_TOKEN=your-token -- npx -y thingiverse-mcp-v2
 ```
 
 To enable downloads and uploads of local files, add
@@ -77,8 +69,8 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit Config
 {
   "mcpServers": {
     "thingiverse": {
-      "command": "node",
-      "args": ["/path/to/thingiverse-mcp-v2/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "thingiverse-mcp-v2"],
       "env": {
         "THINGIVERSE_TOKEN": "your-token",
         "THINGIVERSE_DOWNLOAD_DIR": "/Users/you/Downloads/Thingiverse",
@@ -102,8 +94,8 @@ Add this to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (per project):
 {
   "mcpServers": {
     "thingiverse": {
-      "command": "node",
-      "args": ["/path/to/thingiverse-mcp-v2/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "thingiverse-mcp-v2"],
       "env": { "THINGIVERSE_TOKEN": "your-token" }
     }
   }
@@ -125,8 +117,8 @@ Add this to `.vscode/mcp.json`. VS Code prompts for the token and stores it secu
   "servers": {
     "thingiverse": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/thingiverse-mcp-v2/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "thingiverse-mcp-v2"],
       "env": { "THINGIVERSE_TOKEN": "${input:thingiverse-token}" }
     }
   }
@@ -140,8 +132,23 @@ Add this to `.vscode/mcp.json`. VS Code prompts for the token and stores it secu
 
 Any MCP client can run the server as a local process:
 
-- command: `node /path/to/thingiverse-mcp-v2/dist/index.js`
+- command: `npx -y thingiverse-mcp-v2`
 - environment: `THINGIVERSE_TOKEN=your-token`
+
+</details>
+
+<details>
+<summary><b>From source</b></summary>
+
+```bash
+git clone https://github.com/JohnnyTheTank/thingiverse-mcp-v2.git
+cd thingiverse-mcp-v2
+npm install
+npm run build
+```
+
+Then use `node /path/to/thingiverse-mcp-v2/dist/index.js` instead of `npx -y thingiverse-mcp-v2` in any of the
+configurations above.
 
 </details>
 
@@ -151,11 +158,11 @@ Any MCP client can run the server as a local process:
 Start the server:
 
 ```bash
-THINGIVERSE_TOKEN=your-token node dist/index.js --transport http
+THINGIVERSE_TOKEN=your-token npx -y thingiverse-mcp-v2 --transport http
 # → http://127.0.0.1:3000/mcp
 ```
 
-Or with Docker:
+Or with Docker, from a clone of this repository:
 
 ```bash
 docker build -t thingiverse-mcp-v2 .
