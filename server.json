@@ -1,0 +1,45 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JohnnyTheTank/thingiverse-mcp-v2",
+  "title": "Thingiverse",
+  "description": "Search, download and publish 3D-printable models on Thingiverse (MCP 2026-07-28).",
+  "repository": {
+    "url": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "thingiverse-mcp-v2",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "THINGIVERSE_TOKEN",
+          "description": "Access token of your Thingiverse app (https://www.thingiverse.com/apps/create)",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "THINGIVERSE_READ_ONLY",
+          "description": "Set to true to register only read tools",
+          "isRequired": false
+        },
+        {
+          "name": "THINGIVERSE_DOWNLOAD_DIR",
+          "description": "Folder for thingiverse_download_file",
+          "isRequired": false
+        },
+        {
+          "name": "THINGIVERSE_UPLOAD_DIRS",
+          "description": "Comma-separated folders thingiverse_upload_file may read from",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

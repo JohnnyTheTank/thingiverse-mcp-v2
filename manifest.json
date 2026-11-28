@@ -1,0 +1,69 @@
+{
+  "manifest_version": "0.3",
+  "name": "thingiverse-mcp-v2",
+  "display_name": "Thingiverse",
+  "version": "0.1.0",
+  "description": "Search, download and publish 3D-printable models on Thingiverse.",
+  "long_description": "Search Thingiverse, inspect things with print settings, files and licenses, download files, manage likes and collections, and publish your own models with file uploads. Destructive and public actions ask for confirmation.",
+  "author": {
+    "name": "Jonathan Hornung",
+    "url": "https://github.com/JohnnyTheTank"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2"
+  },
+  "homepage": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2",
+  "support": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2/issues",
+  "license": "MIT",
+  "keywords": ["thingiverse", "3d-printing", "stl", "maker"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "THINGIVERSE_TOKEN": "${user_config.thingiverse_token}",
+        "THINGIVERSE_READ_ONLY": "${user_config.read_only}",
+        "THINGIVERSE_DOWNLOAD_DIR": "${user_config.download_dir}",
+        "THINGIVERSE_UPLOAD_DIRS": "${user_config.upload_dir}"
+      }
+    }
+  },
+  "user_config": {
+    "thingiverse_token": {
+      "type": "string",
+      "title": "Thingiverse access token",
+      "description": "Create an app at https://www.thingiverse.com/apps/create and paste its access token.",
+      "sensitive": true,
+      "required": true
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read-only mode",
+      "description": "Only search and read; no likes, comments, uploads or deletions.",
+      "default": false,
+      "required": false
+    },
+    "download_dir": {
+      "type": "directory",
+      "title": "Download folder",
+      "description": "Where downloaded model files are saved.",
+      "default": "${HOME}/Downloads/Thingiverse",
+      "required": false
+    },
+    "upload_dir": {
+      "type": "directory",
+      "title": "Upload folder",
+      "description": "Folder whose files may be uploaded to your things.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}
