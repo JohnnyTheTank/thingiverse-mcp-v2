@@ -17,6 +17,8 @@ export interface HarnessOptions {
   era?: 'modern' | 'legacy';
   /** 'http' goes through createMcpHandler (stateless); 'stdio' through serveStdio over an in-memory pipe. */
   via?: 'http' | 'stdio';
+  /** Thingiverse token handed to the server; `null` simulates a server started without one. */
+  token?: string | null;
   elicitation?: (params: { message: string }) => {
     action: 'accept' | 'decline' | 'cancel';
     content?: unknown;
@@ -29,7 +31,8 @@ export interface HarnessOptions {
  */
 export async function connect(opts: HarnessOptions) {
   const config = opts.config ?? testConfig();
-  const token = `token-${Math.random().toString(36).slice(2)}`;
+  const token =
+    opts.token === null ? undefined : (opts.token ?? `token-${Math.random().toString(36).slice(2)}`);
   const factory = () => createServer({ config, token, fetch: opts.thingiverseFetch });
 
   const client = new Client(

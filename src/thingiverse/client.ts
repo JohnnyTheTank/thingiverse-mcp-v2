@@ -21,7 +21,8 @@ export interface Page<T> {
 }
 
 export interface ThingiverseClientOptions {
-  token: string;
+  /** Access token. Without one, every request fails with an actionable error instead of calling the API. */
+  token: string | undefined;
   apiUrl?: string;
   timeoutMs?: number;
   maxRetries?: number;
@@ -32,7 +33,7 @@ export interface ThingiverseClientOptions {
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
 export class ThingiverseClient {
-  private readonly token: string;
+  private readonly token: string | undefined;
   private readonly apiUrl: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -47,7 +48,10 @@ export class ThingiverseClient {
     this.maxRetries = opts.maxRetries ?? 3;
     this.fetchImpl = opts.fetch ?? fetch;
     this.userAgent = opts.userAgent ?? 'thingiverse-mcp-v2';
-    this.bucketKey = createHash('sha256').update(opts.token).digest('hex').slice(0, 32);
+    this.bucketKey = createHash('sha256')
+      .update(opts.token ?? 'anonymous')
+      .digest('hex')
+      .slice(0, 32);
   }
 
   get<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -131,6 +135,7 @@ export class ThingiverseClient {
     retryNetworkErrors = method === 'GET',
     redirect: RequestInit['redirect'] = 'follow',
   ): Promise<Response> {
+    if (!this.token) throw missingTokenError();
     const url = new URL(this.apiUrl + (path.startsWith('/') ? path : `/${path}`));
     for (const [k, v] of Object.entries(opts.query ?? {})) {
       if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
@@ -253,4 +258,15 @@ async function parseBody(res: Response): Promise<unknown> {
     }
   }
   return text;
+}
+
+export const MISSING_TOKEN_MESSAGE =
+  'No Thingiverse access token is configured, so the Thingiverse API cannot be called.';
+
+function missingTokenError(): ThingiverseApiError {
+  return new ThingiverseApiError(
+    401,
+    MISSING_TOKEN_MESSAGE,
+    'Set THINGIVERSE_TOKEN to the access token of a Thingiverse app (create one at https://www.thingiverse.com/apps/create), then restart the server.',
+  );
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
 import { fakeFetch, json, on, type RecordedRequest } from './helpers/fake-fetch.js';
 import { connect, testConfig } from './helpers/harness.js';
 
@@ -173,6 +174,26 @@ describe.each([
     expect(res.isError).toBe(true);
     expect(JSON.stringify(res.content)).toMatch(/declined/);
     expect(tv.requests.filter((r) => r.method === 'DELETE')).toHaveLength(0);
+  });
+});
+
+describe('without a Thingiverse token', () => {
+  it('starts, lists everything, and explains the missing token on tool calls', async () => {
+    const tv = thingiverse();
+    const h = await connect({ thingiverseFetch: tv.fetch, token: null });
+    close = h.close;
+    const { tools } = await h.client.listTools();
+    expect(tools.length).toBeGreaterThan(20);
+    expect((await h.client.listPrompts()).prompts.length).toBe(2);
+    const res = await h.client.callTool({ name: 'thingiverse_search', arguments: { term: 'benchy' } });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toMatch(/No Thingiverse access token.*THINGIVERSE_TOKEN/s);
+    expect(tv.requests).toHaveLength(0);
+  });
+
+  it('loads config without a token', () => {
+    expect(loadConfig('stdio', { LOG_LEVEL: 'silent' }).thingiverse.token).toBeUndefined();
+    expect(loadConfig('http', { LOG_LEVEL: 'silent' }).thingiverse.token).toBeUndefined();
   });
 });
 

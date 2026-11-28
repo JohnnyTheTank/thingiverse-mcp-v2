@@ -27,7 +27,7 @@ const INSTRUCTIONS = `Thingiverse MCP server: search, inspect and manage 3D-prin
 export interface CreateServerOptions {
   config: Config;
   /** Thingiverse access token for this request (static token or the OAuth user's token). */
-  token: string;
+  token: string | undefined;
   fetch?: typeof fetch;
 }
 

@@ -10,7 +10,7 @@ import { createServer } from '../server.js';
  */
 export function startStdio(config: Config) {
   const token = config.thingiverse.token;
-  if (!token) throw new Error('THINGIVERSE_TOKEN is required for stdio.');
+  if (!token) logger.warn('THINGIVERSE_TOKEN is not set: tools are listed, but every tool call will fail');
   const handle = serveStdio(() => createServer({ config, token }), {
     onerror: (err) => logger.error({ err }, 'stdio transport error'),
   });

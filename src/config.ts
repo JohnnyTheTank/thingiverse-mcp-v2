@@ -147,13 +147,8 @@ export function loadConfig(transport: Transport, env: NodeJS.ProcessEnv = proces
     };
   }
 
-  if (!oauth.enabled && !e.THINGIVERSE_TOKEN) {
-    throw new ConfigError(
-      transport === 'http'
-        ? 'Set THINGIVERSE_TOKEN, or configure OAuth with THINGIVERSE_CLIENT_ID, THINGIVERSE_CLIENT_SECRET and AUTH_SECRET.'
-        : 'Set THINGIVERSE_TOKEN. Create an app at https://www.thingiverse.com/apps/create to get one.',
-    );
-  }
+  // A missing token is not fatal: the server still starts and lists its tools (so clients and
+  // directory checks can inspect it), and every tool call explains how to get a token.
 
   return {
     transport,

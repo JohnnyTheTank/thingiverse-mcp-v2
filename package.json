@@ -1,6 +1,6 @@
 {
   "name": "thingiverse-mcp-v2",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Model Context Protocol server for Thingiverse (MCP spec v2)",
   "type": "module",
   "license": "MIT",

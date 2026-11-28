@@ -67,7 +67,6 @@ export function createHttpApp(config: Config, opts: HttpAppOptions = {}) {
     ({ authInfo }) => {
       const userToken = authInfo?.extra?.thingiverseToken;
       const token = typeof userToken === 'string' ? userToken : config.thingiverse.token;
-      if (!token) throw new Error('No Thingiverse token available for this request.');
       return createServer({ config, token, fetch: opts.fetch });
     },
     {
@@ -113,6 +112,9 @@ export async function startHttp(config: Config) {
     const s = app.listen(config.http.port, config.http.host, () => resolve(s));
     s.once('error', reject);
   });
+  if (!config.oauth.enabled && !config.thingiverse.token) {
+    logger.warn('THINGIVERSE_TOKEN is not set: tools are listed, but every tool call will fail');
+  }
   server.requestTimeout = 5 * 60_000;
   server.headersTimeout = 60_000;
   logger.info(

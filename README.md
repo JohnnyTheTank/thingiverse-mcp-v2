@@ -325,7 +325,7 @@ All settings are environment variables. [`.env.example`](.env.example) documents
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `THINGIVERSE_TOKEN` | — | Access token. Required for stdio and for HTTP without OAuth. |
+| `THINGIVERSE_TOKEN` | — | Access token, needed for every tool call (stdio, and HTTP without OAuth). Without it the server still starts and lists its tools. |
 | `THINGIVERSE_READ_ONLY` | `false` | Register only the read tools. |
 | `THINGIVERSE_DOWNLOAD_DIR` | — | stdio: enables `thingiverse_download_file`. |
 | `THINGIVERSE_UPLOAD_DIRS` | — | stdio: comma-separated folders that local uploads may read from. |
