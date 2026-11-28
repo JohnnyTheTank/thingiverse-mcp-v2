@@ -60,7 +60,8 @@ export function createServer({ config, token, fetch }: CreateServerOptions): Mcp
     token,
     apiUrl: config.thingiverse.apiUrl,
     timeoutMs: config.thingiverse.timeoutMs,
-    userAgent: `${SERVER_NAME}/${SERVER_VERSION}`,
+    // Identify the client honestly, with a contact URL, as API providers ask of automated clients.
+    userAgent: `${SERVER_NAME}/${SERVER_VERSION} (+https://github.com/JohnnyTheTank/thingiverse-mcp-v2)`,
     fetch,
   });
   const deps: ToolDeps = { server, client, config };

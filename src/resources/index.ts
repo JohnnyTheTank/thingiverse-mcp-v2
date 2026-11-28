@@ -3,6 +3,7 @@ import { toCollection, toThingSummary, toUser } from '../thingiverse/mappers.js'
 import { fetchCategories } from '../tools/browse.js';
 import type { ToolDeps } from '../tools/common.js';
 import { fetchThingDetail } from '../tools/things.js';
+import { withApiErrors } from '../util/protocol-errors.js';
 
 const json = (uri: URL, data: unknown) => ({
   contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(data, null, 2) }],
@@ -35,7 +36,8 @@ export function registerResources({ server, client }: ToolDeps) {
       mimeType: 'application/json',
       cacheHint: { ttlMs: 60 * 60 * 1000, cacheScope: 'public' },
     },
-    async (uri, ctx) => json(uri, await fetchCategories(client, true, ctx.mcpReq.signal)),
+    (uri, ctx) =>
+      withApiErrors(async () => json(uri, await fetchCategories(client, true, ctx.mcpReq.signal))),
   );
 
   server.registerResource(
@@ -47,10 +49,18 @@ export function registerResources({ server, client }: ToolDeps) {
       mimeType: 'application/json',
       cacheHint: { ttlMs: 60_000, cacheScope: 'private' },
     },
-    async (uri, vars, ctx) =>
-      json(
-        uri,
-        await fetchThingDetail(client, intVar(vars.id, 'id'), ['files', 'images'], 20_000, ctx.mcpReq.signal),
+    (uri, vars, ctx) =>
+      withApiErrors(async () =>
+        json(
+          uri,
+          await fetchThingDetail(
+            client,
+            intVar(vars.id, 'id'),
+            ['files', 'images'],
+            20_000,
+            ctx.mcpReq.signal,
+          ),
+        ),
       ),
   );
 
@@ -63,13 +73,14 @@ export function registerResources({ server, client }: ToolDeps) {
       mimeType: 'application/json',
       cacheHint: { ttlMs: 5 * 60_000, cacheScope: 'private' },
     },
-    async (uri, vars, ctx) => {
-      const name = strVar(vars.username, 'username', /^[\w.-]{1,64}$/);
-      return json(
-        uri,
-        toUser(await client.get(`/users/${encodeURIComponent(name)}`, { signal: ctx.mcpReq.signal })),
-      );
-    },
+    (uri, vars, ctx) =>
+      withApiErrors(async () => {
+        const name = strVar(vars.username, 'username', /^[\w.-]{1,64}$/);
+        return json(
+          uri,
+          toUser(await client.get(`/users/${encodeURIComponent(name)}`, { signal: ctx.mcpReq.signal })),
+        );
+      }),
   );
 
   server.registerResource(
@@ -81,15 +92,16 @@ export function registerResources({ server, client }: ToolDeps) {
       mimeType: 'application/json',
       cacheHint: { ttlMs: 60_000, cacheScope: 'private' },
     },
-    async (uri, vars, ctx) => {
-      const id = intVar(vars.id, 'id');
-      const signal = ctx.mcpReq.signal;
-      const [raw, things] = await Promise.all([
-        client.get(`/collections/${id}/`, { signal }),
-        client.list(`/collections/${id}/things`, 1, 50, { signal }),
-      ]);
-      return json(uri, { ...toCollection(raw), things: things.items.map(toThingSummary) });
-    },
+    (uri, vars, ctx) =>
+      withApiErrors(async () => {
+        const id = intVar(vars.id, 'id');
+        const signal = ctx.mcpReq.signal;
+        const [raw, things] = await Promise.all([
+          client.get(`/collections/${id}/`, { signal }),
+          client.list(`/collections/${id}/things`, 1, 50, { signal }),
+        ]);
+        return json(uri, { ...toCollection(raw), things: things.items.map(toThingSummary) });
+      }),
   );
 
   server.registerResource(
@@ -98,7 +110,7 @@ export function registerResources({ server, client }: ToolDeps) {
       list: undefined,
       complete: {
         slug: async (value) => {
-          const cats = await fetchCategories(client, true);
+          const cats = await fetchCategories(client, true).catch(() => []);
           const slugs = cats.flatMap((c) => [c.slug, ...(c.children ?? []).map((ch) => ch.slug)]);
           const needle = value.toLowerCase();
           return slugs.filter((s): s is string => Boolean(s?.toLowerCase().includes(needle))).slice(0, 50);
@@ -111,12 +123,13 @@ export function registerResources({ server, client }: ToolDeps) {
       mimeType: 'application/json',
       cacheHint: { ttlMs: 5 * 60_000, cacheScope: 'public' },
     },
-    async (uri, vars, ctx) => {
-      const slug = strVar(vars.slug, 'slug', /^[\w-]+$/);
-      const page = await client.list(`/categories/${encodeURIComponent(slug)}/things`, 1, 30, {
-        signal: ctx.mcpReq.signal,
-      });
-      return json(uri, { slug, things: page.items.map(toThingSummary) });
-    },
+    (uri, vars, ctx) =>
+      withApiErrors(async () => {
+        const slug = strVar(vars.slug, 'slug', /^[\w-]+$/);
+        const page = await client.list(`/categories/${encodeURIComponent(slug)}/things`, 1, 30, {
+          signal: ctx.mcpReq.signal,
+        });
+        return json(uri, { slug, things: page.items.map(toThingSummary) });
+      }),
   );
 }

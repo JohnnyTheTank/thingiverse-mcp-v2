@@ -70,6 +70,35 @@ describe('ThingiverseClient', () => {
     expect(err.toToolText()).toMatch(/Not found/);
   });
 
+  it('reports Cloudflare bot challenges clearly and never echoes the HTML page', async () => {
+    const { fetch } = fakeFetch([
+      on(
+        'GET',
+        '/popular',
+        () =>
+          new Response('<!DOCTYPE html><html><head><title>Just a moment...</title></head></html>', {
+            status: 403,
+            headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+          }),
+      ),
+    ]);
+    const err = await client(fetch)
+      .get<never>('/popular')
+      .catch((e: ThingiverseApiError) => e);
+    expect(err.toToolText()).toMatch(/bot protection \(Cloudflare\)/);
+    expect(err.toToolText()).not.toMatch(/<html|DOCTYPE/i);
+  });
+
+  it('drops HTML bodies from ordinary error messages', async () => {
+    const { fetch } = fakeFetch([
+      on('GET', '/things/5', () => new Response('<html><body>Forbidden</body></html>', { status: 403 })),
+    ]);
+    const err = await client(fetch)
+      .get<never>('/things/5')
+      .catch((e: ThingiverseApiError) => e);
+    expect(err.toToolText()).not.toMatch(/<html/);
+  });
+
   it('paginates arrays using the Link header', async () => {
     const { fetch } = fakeFetch([
       on('GET', '/users/bob/things', () =>

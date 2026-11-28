@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fetchCategories } from '../tools/browse.js';
 import type { ToolDeps } from '../tools/common.js';
 import { fetchThingDetail } from '../tools/things.js';
+import { withApiErrors } from '../util/protocol-errors.js';
 
 export function registerPrompts({ server, client }: ToolDeps) {
   server.registerPrompt(
@@ -18,7 +19,7 @@ export function registerPrompts({ server, client }: ToolDeps) {
           .optional()
           .describe('Printer, material, size limits, supports or no supports, license needs, …'),
         category: completable(z.string().optional().describe('Optional category slug.'), async (value) => {
-          const cats = await fetchCategories(client, false);
+          const cats = await fetchCategories(client, false).catch(() => []);
           const v = (value ?? '').toLowerCase();
           return cats
             .map((c) => c.slug)
@@ -64,7 +65,9 @@ export function registerPrompts({ server, client }: ToolDeps) {
     },
     async ({ thing_id }, ctx) => {
       const id = Number(thing_id);
-      const detail = await fetchThingDetail(client, id, ['files'], 8000, ctx.mcpReq.signal);
+      const detail = await withApiErrors(() =>
+        fetchThingDetail(client, id, ['files'], 8000, ctx.mcpReq.signal),
+      );
       return {
         messages: [
           {

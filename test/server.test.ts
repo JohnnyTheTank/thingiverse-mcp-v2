@@ -176,6 +176,18 @@ describe.each([
   });
 });
 
+describe('resource errors', () => {
+  it('maps a missing thing to Invalid Params with a readable message', async () => {
+    const h = await connect({ thingiverseFetch: thingiverse().fetch });
+    close = h.close;
+    const err = await h.client
+      .readResource({ uri: 'thingiverse://thing/404' })
+      .catch((e: Error & { code?: number }) => e);
+    expect((err as { code?: number }).code).toBe(-32602);
+    expect((err as Error).message).toMatch(/Not found/);
+  });
+});
+
 describe('confirmation without elicitation support', () => {
   it.each(['modern', 'legacy'] as const)('requires confirm: true (%s era)', async (era) => {
     const tv = thingiverse();

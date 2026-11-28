@@ -204,7 +204,13 @@ export class ThingiverseClient {
           continue;
         }
       }
-      throw errorFromResponse(res.status, path, await parseBody(res).catch(() => undefined), retryAfter);
+      throw errorFromResponse(
+        res.status,
+        path,
+        await parseBody(res).catch(() => undefined),
+        retryAfter,
+        res.headers,
+      );
     }
   }
 }
