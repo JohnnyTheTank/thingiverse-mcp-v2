@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "thingiverse-mcp-v2",
   "display_name": "Thingiverse",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Search, download and publish 3D-printable models on Thingiverse.",
   "long_description": "Search Thingiverse, inspect things with print settings, files and licenses, download files, manage likes and collections, and publish your own models with file uploads. Destructive and public actions ask for confirmation.",
   "author": {

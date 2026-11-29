@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/JohnnyTheTank/thingiverse-mcp-v2",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "thingiverse-mcp-v2",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "transport": {
         "type": "stdio"
       },
