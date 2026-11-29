@@ -35,7 +35,7 @@
     "test:watch": "vitest",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
     "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build",
-    "pack:mcpb": "npm run build && npx @anthropic-ai/mcpb pack"
+    "pack:mcpb": "npm run build && node scripts/pack-mcpb.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/express": "^2.0.2",

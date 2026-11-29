@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `npm run pack:mcpb` packs the MCPB bundle from a staging folder with production dependencies only
+  (`npm ci --omit=dev`) and a pinned `@anthropic-ai/mcpb` CLI. The bundle no longer ships the dev toolchain
+  (TypeScript, Vitest, Biome, esbuild, …) and shrinks from 68.7 MB to 3.6 MB.
+
 ## [1.1.0] - 2026-11-30
 
 ### Security
