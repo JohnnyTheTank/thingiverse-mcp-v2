@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { logger } from '../logger.js';
-import { errorFromResponse, ThingiverseApiError } from './errors.js';
+import { errorFromResponse, isBotChallenge, ThingiverseApiError } from './errors.js';
 import { bucketFor } from './rate-limiter.js';
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
@@ -209,13 +209,15 @@ export class ThingiverseClient {
           continue;
         }
       }
-      throw errorFromResponse(
-        res.status,
-        path,
-        await parseBody(res).catch(() => undefined),
-        retryAfter,
-        res.headers,
-      );
+      const resBody = await parseBody(res).catch(() => undefined);
+      const error = errorFromResponse(res.status, path, resBody, retryAfter, res.headers);
+      if (isBotChallenge(res.headers, resBody)) {
+        logger.warn(
+          { path, status: res.status, rayId: error.rayId },
+          'Thingiverse request blocked by Cloudflare',
+        );
+      }
+      throw error;
     }
   }
 }

@@ -68,6 +68,8 @@ describe('ThingiverseClient', () => {
     expect(err.status).toBe(404);
     expect(err.toToolText()).toMatch(/thingiverse_search/);
     expect(err.toToolText()).toMatch(/Not found/);
+    expect(err.rayId).toBeUndefined();
+    expect(err.toToolText()).not.toMatch(/Ray ID/);
   });
 
   it('reports Cloudflare bot challenges clearly and never echoes the HTML page', async () => {
@@ -87,6 +89,69 @@ describe('ThingiverseClient', () => {
       .catch((e: ThingiverseApiError) => e);
     expect(err.toToolText()).toMatch(/bot protection \(Cloudflare\)/);
     expect(err.toToolText()).not.toMatch(/<html|DOCTYPE/i);
+  });
+
+  it('includes the Cloudflare Ray ID and a UTC timestamp from the cf-ray header', async () => {
+    const { fetch } = fakeFetch([
+      on(
+        'GET',
+        '/popular',
+        () =>
+          new Response('<!DOCTYPE html><html><head><title>Just a moment...</title></head></html>', {
+            status: 403,
+            headers: {
+              'content-type': 'text/html',
+              'cf-mitigated': 'challenge',
+              'cf-ray': '8f1a2b3c4d5e6f70-FRA',
+            },
+          }),
+      ),
+    ]);
+    const err = await client(fetch)
+      .get<never>('/popular')
+      .catch((e: ThingiverseApiError) => e);
+    expect(err.rayId).toBe('8f1a2b3c4d5e6f70-FRA');
+    expect(err.occurredAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(err.toToolText()).toMatch(
+      /Cloudflare Ray ID: 8f1a2b3c4d5e6f70-FRA \(\d{4}-.*Z\)\. Include it when contacting Thingiverse support\./,
+    );
+  });
+
+  it('falls back to the Ray ID printed on the challenge page', async () => {
+    const page =
+      '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>' +
+      '<div>Ray ID: <code>9a0b1c2d3e4f5a6b</code></div></body></html>';
+    const { fetch } = fakeFetch([
+      on(
+        'GET',
+        '/newest',
+        () => new Response(page, { status: 403, headers: { 'content-type': 'text/html' } }),
+      ),
+    ]);
+    const err = await client(fetch)
+      .get<never>('/newest')
+      .catch((e: ThingiverseApiError) => e);
+    expect(err.rayId).toBe('9a0b1c2d3e4f5a6b');
+    expect(err.toToolText()).not.toMatch(/<html|<code/i);
+  });
+
+  it('ignores malformed cf-ray values', async () => {
+    const { fetch } = fakeFetch([
+      on(
+        'GET',
+        '/popular',
+        () =>
+          new Response('<title>Just a moment...</title>', {
+            status: 403,
+            headers: { 'cf-mitigated': 'challenge', 'cf-ray': '<script>alert(1)</script>' },
+          }),
+      ),
+    ]);
+    const err = await client(fetch)
+      .get<never>('/popular')
+      .catch((e: ThingiverseApiError) => e);
+    expect(err.rayId).toBeUndefined();
+    expect(err.toToolText()).not.toMatch(/script|Ray ID:/);
   });
 
   it('drops HTML bodies from ordinary error messages', async () => {
