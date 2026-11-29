@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - 2026-11-30
 
 ### Security
 
@@ -76,6 +76,7 @@ First stable release.
 Initial release: MCP server for Thingiverse on the MCP specification 2026-07-28, with 24 tools, resources,
 prompts, stdio and Streamable HTTP transports, an OAuth bridge to Thingiverse, Docker and MCPB packaging.
 
+[1.1.0]: https://github.com/JohnnyTheTank/thingiverse-mcp-v2/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/JohnnyTheTank/thingiverse-mcp-v2/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/JohnnyTheTank/thingiverse-mcp-v2/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/JohnnyTheTank/thingiverse-mcp-v2/compare/v0.1.0...v1.0.0
