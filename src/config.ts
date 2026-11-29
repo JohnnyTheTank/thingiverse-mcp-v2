@@ -46,6 +46,11 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(60 * 60 * 24 * 30),
+  MAX_SESSION_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 60 * 24 * 90),
   MAX_UPLOAD_BYTES: z.coerce
     .number()
     .int()
@@ -90,6 +95,8 @@ export interface Config {
         secret: Uint8Array;
         accessTokenTtlSeconds: number;
         refreshTokenTtlSeconds: number;
+        /** Refreshing stops this long after the Thingiverse sign-in; the user then signs in again. */
+        maxSessionSeconds: number;
       }
     | { enabled: false };
   logLevel: Env['LOG_LEVEL'];
@@ -144,6 +151,7 @@ export function loadConfig(transport: Transport, env: NodeJS.ProcessEnv = proces
       secret: decodeSecret(e.AUTH_SECRET),
       accessTokenTtlSeconds: e.ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenTtlSeconds: e.REFRESH_TOKEN_TTL_SECONDS,
+      maxSessionSeconds: e.MAX_SESSION_SECONDS,
     };
   }
 

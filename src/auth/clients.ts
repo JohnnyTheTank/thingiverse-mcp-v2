@@ -10,12 +10,36 @@ const DCR_PREFIX = 'dcr.';
 const CIMD_CACHE_MS = 5 * 60_000;
 const DCR_TTL_SECONDS = 60 * 60 * 24 * 365;
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Redirect targets a client may name in its metadata document: https, http on loopback (native
+ * apps), or a private-use scheme of a native app. Never script-like or local-file schemes.
+ */
+export function isAcceptableRedirectUri(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.hash) return false;
+  if (url.protocol === 'https:') return true;
+  if (url.protocol === 'http:') return LOOPBACK_HOSTS.has(url.hostname);
+  return !['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:', 'ftp:', 'ws:', 'wss:'].includes(
+    url.protocol,
+  );
+}
+
 const CimdDocument = z.looseObject({
   client_id: z.string(),
   client_name: z.string().max(200).optional(),
   client_uri: z.string().optional(),
   logo_uri: z.string().optional(),
-  redirect_uris: z.array(z.string().url()).min(1).max(20),
+  redirect_uris: z
+    .array(z.string().refine(isAcceptableRedirectUri, 'Unsupported redirect_uri'))
+    .min(1)
+    .max(20),
   grant_types: z.array(z.string()).optional(),
   response_types: z.array(z.string()).optional(),
   token_endpoint_auth_method: z.string().optional(),

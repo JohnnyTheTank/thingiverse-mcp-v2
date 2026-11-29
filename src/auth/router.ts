@@ -10,7 +10,7 @@ import express, { type RequestHandler } from 'express';
 import type { Config } from '../config.js';
 import { StatelessClientsStore } from './clients.js';
 import { TokenSealer } from './crypto.js';
-import { CALLBACK_PATH, ThingiverseOAuthProvider } from './provider.js';
+import { CALLBACK_PATH, CONSENT_PATH, ThingiverseOAuthProvider } from './provider.js';
 
 export interface OAuthSetup {
   router: express.Router;
@@ -22,7 +22,8 @@ export interface OAuthSetup {
  * Wires the authorization server endpoints and the resource-server guard:
  *
  * - `/.well-known/oauth-protected-resource/mcp` (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414)
- * - `/authorize`, `/token` (PKCE S256 enforced), `/register` (DCR fallback)
+ * - `/authorize` (shows a per-client consent page), `/token` (PKCE S256 enforced), `/register` (DCR fallback)
+ * - `/oauth/consent` (the consent form; approval continues to Thingiverse)
  * - `/oauth/thingiverse/callback` (Thingiverse → us)
  * - a bearer guard for `/mcp` that answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`
  */
@@ -57,6 +58,7 @@ export function createOAuth(
     '/register',
     clientRegistrationHandler({ clientsStore, clientIdGeneration: false, clientSecretExpirySeconds: 0 }),
   );
+  router.post(CONSENT_PATH, express.urlencoded({ extended: false, limit: '32kb' }), provider.consent);
   router.get(CALLBACK_PATH, provider.callback);
 
   const requireAuth = requireBearerAuth({

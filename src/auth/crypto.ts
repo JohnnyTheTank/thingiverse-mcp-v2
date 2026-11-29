@@ -7,7 +7,7 @@ import { CompactEncrypt, compactDecrypt } from 'jose';
  * the HTTP server needs no database. Confidentiality matters: they embed the user's Thingiverse
  * token and DCR client secrets, which is why they are encrypted, not just signed.
  */
-export type TokenType = 'tv-state' | 'mcp-code' | 'mcp-at' | 'mcp-rt' | 'mcp-client';
+export type TokenType = 'tv-consent' | 'tv-state' | 'mcp-code' | 'mcp-at' | 'mcp-rt' | 'mcp-client';
 
 export interface Sealed {
   typ: TokenType;

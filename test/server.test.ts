@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { fakeFetch, json, on, type RecordedRequest } from './helpers/fake-fetch.js';
@@ -257,6 +261,7 @@ describe('upload', () => {
         thing_id: 763622,
         content_base64: Buffer.from('solid x\nendsolid x\n').toString('base64'),
         filename: 'x.stl',
+        confirm: true,
       },
     });
     expect(res.isError, JSON.stringify(res.content)).toBeFalsy();
@@ -289,5 +294,180 @@ describe('upload', () => {
     });
     expect(res.isError).toBe(true);
     expect(JSON.stringify(res.content)).toMatch(/non-public address/);
+  });
+});
+
+describe('public writes need confirmation (prompt-injection guard)', () => {
+  const DRAFT = { ...THING, id: 5, name: 'Draft', is_published: 0 };
+  const tv = () =>
+    thingiverse([
+      on('GET', '/things/5', () => json(DRAFT)),
+      on('PATCH', '/things/763622', () => json({ ...THING, description: 'new' })),
+      on('PATCH', '/things/5', () => json({ ...DRAFT, description: 'new' })),
+      on('POST', '/files/0/uploadFile', () => json({ id: 42 })),
+      on('POST', '/files/0/FinalizeFiles', () => json({ ok: true })),
+      on('GET', '/things/5/files', () => json([])),
+    ]);
+  const b64 = Buffer.from('solid x\nendsolid x\n').toString('base64');
+
+  it('marks public and overwriting tools as destructive so clients ask the user', async () => {
+    const h = await connect({ thingiverseFetch: tv().fetch });
+    close = h.close;
+    const { tools } = await h.client.listTools();
+    for (const name of [
+      'thingiverse_post_comment',
+      'thingiverse_publish_thing',
+      'thingiverse_update_thing',
+      'thingiverse_upload_file',
+    ]) {
+      expect(tools.find((t) => t.name === name)?.annotations?.destructiveHint, name).toBe(true);
+    }
+  });
+
+  it('asks before uploading to a published thing, and uploads to drafts directly', async () => {
+    const fake = tv();
+    const h = await connect({ thingiverseFetch: fake.fetch });
+    close = h.close;
+    const pub = await h.client.callTool({
+      name: 'thingiverse_upload_file',
+      arguments: { thing_id: 763622, content_base64: b64, filename: 'x.stl' },
+    });
+    expect(pub.isError).toBe(true);
+    expect(JSON.stringify(pub.content)).toMatch(/Confirmation required.*PUBLIC thing 763622/s);
+    expect(fake.requests.some((r) => r.url.pathname === '/files/0/uploadFile')).toBe(false);
+
+    const draft = await h.client.callTool({
+      name: 'thingiverse_upload_file',
+      arguments: { thing_id: 5, content_base64: b64, filename: 'x.stl' },
+    });
+    expect(draft.isError, JSON.stringify(draft.content)).toBeFalsy();
+  });
+
+  it('asks before fetching a URL for an upload, even to a draft', async () => {
+    const fake = tv();
+    const h = await connect({ thingiverseFetch: fake.fetch });
+    close = h.close;
+    const res = await h.client.callTool({
+      name: 'thingiverse_upload_file',
+      arguments: { thing_id: 5, url: 'https://93.184.215.14/part.stl?leak=secret' },
+    });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toMatch(/Confirmation required.*93\.184\.215\.14/s);
+  });
+
+  it('asks before changing a published thing, but not a draft', async () => {
+    const fake = tv();
+    const h = await connect({ thingiverseFetch: fake.fetch });
+    close = h.close;
+    const first = await h.client.callTool({
+      name: 'thingiverse_update_thing',
+      arguments: { thing_id: 763622, description: 'new' },
+    });
+    expect(first.isError).toBe(true);
+    expect(JSON.stringify(first.content)).toMatch(/Confirmation required.*description: new/s);
+    expect(fake.requests.some((r) => r.method === 'PATCH')).toBe(false);
+
+    const ok = await h.client.callTool({
+      name: 'thingiverse_update_thing',
+      arguments: { thing_id: 763622, description: 'new', confirm: true },
+    });
+    expect(ok.isError, JSON.stringify(ok.content)).toBeFalsy();
+    const patch = fake.requests.find((r) => r.method === 'PATCH');
+    expect(patch?.body).toEqual({ description: 'new' });
+
+    const draft = await h.client.callTool({
+      name: 'thingiverse_update_thing',
+      arguments: { thing_id: 5, description: 'new' },
+    });
+    expect(draft.isError, JSON.stringify(draft.content)).toBeFalsy();
+  });
+});
+
+describe('local files', () => {
+  const tmp = () => realpathSync(mkdtempSync(path.join(tmpdir(), 'tvmcp-')));
+  const DRAFT = { ...THING, id: 5, name: 'Draft', is_published: 0 };
+  const tv = () =>
+    thingiverse([
+      on('GET', '/files/1/', () => json({ id: 1, name: 'evil.command', size: 5 })),
+      on(
+        'GET',
+        '/files/1/download',
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: 'https://93.184.215.14/cdn/evil.command' },
+          }),
+      ),
+      on('GET', '/cdn/evil.command', () => new Response('echo hi')),
+      on('GET', '/things/5', () => json(DRAFT)),
+      on('GET', '/things/5/files', () => json([])),
+      on('POST', '/files/0/uploadFile', () => json({ id: 42 })),
+      on('POST', '/files/0/FinalizeFiles', () => json({ ok: true })),
+    ]);
+
+  it('saves downloads marked as coming from the internet, with a warning for executables', async () => {
+    const dir = tmp();
+    const h = await connect({
+      config: testConfig({ THINGIVERSE_DOWNLOAD_DIR: dir }),
+      thingiverseFetch: tv().fetch,
+    });
+    close = h.close;
+    const res = await h.client.callTool({ name: 'thingiverse_download_file', arguments: { file_id: 1 } });
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy();
+    const out = res.structuredContent as { saved_to: string; warning?: string };
+    expect(out.saved_to).toBe(path.join(dir, 'evil.command'));
+    expect(out.warning).toMatch(/can run code/);
+    if (process.platform === 'darwin') {
+      const q = execFileSync('xattr', ['-p', 'com.apple.quarantine', out.saved_to]).toString();
+      expect(q).toMatch(/^0081;[0-9a-f]+;thingiverse-mcp-v2;/);
+    }
+  });
+
+  it('refuses a subfolder that is a symlink out of the download folder', async () => {
+    const base = tmp();
+    const dir = path.join(base, 'downloads');
+    const outside = path.join(base, 'outside');
+    mkdirSync(dir);
+    mkdirSync(outside);
+    symlinkSync(outside, path.join(dir, 'evil'));
+    const h = await connect({
+      config: testConfig({ THINGIVERSE_DOWNLOAD_DIR: dir }),
+      thingiverseFetch: tv().fetch,
+    });
+    close = h.close;
+    const res = await h.client.callTool({
+      name: 'thingiverse_download_file',
+      arguments: { file_id: 1, subfolder: 'evil' },
+    });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toMatch(/outside the download folder/);
+  });
+
+  it('uploads local files from THINGIVERSE_UPLOAD_DIRS but not symlinks out of it', async () => {
+    const base = tmp();
+    const models = path.join(base, 'models');
+    mkdirSync(models);
+    writeFileSync(path.join(models, 'part.stl'), 'solid x\nendsolid x\n');
+    writeFileSync(path.join(base, 'secret.txt'), 'secret');
+    symlinkSync(path.join(base, 'secret.txt'), path.join(models, 'link.stl'));
+    const fake = tv();
+    const h = await connect({
+      config: testConfig({ THINGIVERSE_UPLOAD_DIRS: models }),
+      thingiverseFetch: fake.fetch,
+    });
+    close = h.close;
+
+    const ok = await h.client.callTool({
+      name: 'thingiverse_upload_file',
+      arguments: { thing_id: 5, path: path.join(models, 'part.stl') },
+    });
+    expect(ok.isError, JSON.stringify(ok.content)).toBeFalsy();
+
+    const bad = await h.client.callTool({
+      name: 'thingiverse_upload_file',
+      arguments: { thing_id: 5, path: path.join(models, 'link.stl') },
+    });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad.content)).toMatch(/outside the allowed/);
   });
 });

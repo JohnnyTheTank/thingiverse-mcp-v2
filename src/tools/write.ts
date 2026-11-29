@@ -1,16 +1,18 @@
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { toCollection, toComment, toFile, toThingDetail } from '../thingiverse/mappers.js';
 import { Collection, Comment, FileInfo, License, ThingDetail } from '../thingiverse/schemas.js';
 import { resolveAllowedPath, sanitizeFileName } from '../util/paths.js';
-import { formatBytes, safeFetchBytes } from '../util/safe-fetch.js';
+import { assertPublicHttpsUrl, formatBytes, safeFetchBytes } from '../util/safe-fetch.js';
 import { CollectionId } from './collections.js';
 import {
   ConfirmInput,
   DESTRUCTIVE,
   guard,
   ok,
+  PUBLIC,
   requireConfirmation,
   resourceLinkForThing,
   ThingId,
@@ -127,7 +129,7 @@ export function registerWriteTools(deps: ToolDeps) {
         ...ConfirmInput,
       }),
       outputSchema: Comment,
-      annotations: WRITE,
+      annotations: PUBLIC,
     },
     guard('thingiverse_post_comment', async (a, ctx) => {
       const where = a.reply_to_comment_id
@@ -198,22 +200,35 @@ export function registerWriteTools(deps: ToolDeps) {
     {
       title: 'Update a thing',
       description:
-        'Update fields of one of your things. Only the fields you pass are changed; tags replace all tags.',
+        'Update fields of one of your things. Only the fields you pass are changed; tags replace all tags. ' +
+        'Changes to a published thing are public immediately, so the user is asked to confirm them.',
       inputSchema: z.object({
         thing_id: ThingId,
         name: z.string().trim().min(1).max(255).optional(),
         license: License.optional(),
         category: z.string().min(1).optional(),
         ...ThingFields,
+        ...ConfirmInput,
       }),
       outputSchema: ThingDetail,
-      annotations: WRITE_IDEMPOTENT,
+      annotations: { ...PUBLIC, idempotentHint: true },
     },
     guard('thingiverse_update_thing', async (a, ctx) => {
-      const { thing_id, ...fields } = a;
+      const { thing_id, confirm, ...fields } = a;
       const body = stripUndefined(fields);
       if (Object.keys(body).length === 0) throw new UserFacingError('Pass at least one field to change.');
-      const raw = await client.patch(`/things/${thing_id}`, { body, signal: ctx.mcpReq.signal });
+      const signal = ctx.mcpReq.signal;
+      const thing = toThingDetail(await client.get(`/things/${thing_id}`, { signal }));
+      if (thing.is_published) {
+        const gate = requireConfirmation(
+          deps,
+          ctx,
+          `Change the public thing ${thing_id} ("${thing.name}")? Everyone will see:\n\n${previewFields(body)}`,
+          confirm,
+        );
+        if (!gate.proceed) return gate.result;
+      }
+      const raw = await client.patch(`/things/${thing_id}`, { body, signal });
       return ok(toThingDetail(raw));
     }),
   );
@@ -226,7 +241,7 @@ export function registerWriteTools(deps: ToolDeps) {
         'Publish one of your draft things so it becomes publicly visible. The user is asked to confirm.',
       inputSchema: z.object({ thing_id: ThingId, ...ConfirmInput }),
       outputSchema: ThingDetail,
-      annotations: { ...WRITE, idempotentHint: true },
+      annotations: { ...PUBLIC, idempotentHint: true },
     },
     guard('thingiverse_publish_thing', async (a, ctx) => {
       const gate = requireConfirmation(
@@ -302,7 +317,8 @@ export function registerWriteTools(deps: ToolDeps) {
       title: 'Upload a file to a thing',
       description:
         `Upload a model file (STL, 3MF, STEP, OBJ, SCAD, …) or image to one of your things. ${sourceHelp} ` +
-        `Maximum size ${formatBytes(config.maxUploadBytes)}.`,
+        `Maximum size ${formatBytes(config.maxUploadBytes)}. ` +
+        'The user is asked to confirm uploads to a published thing (they are public at once) and uploads from a URL.',
       inputSchema: z.object({
         thing_id: ThingId,
         ...(local ? { path: z.string().min(1).optional().describe('Absolute local path.') } : {}),
@@ -314,13 +330,14 @@ export function registerWriteTools(deps: ToolDeps) {
           .max(200)
           .optional()
           .describe('File name on Thingiverse incl. extension. Defaults to the source name.'),
+        ...ConfirmInput,
       }),
       outputSchema: z.object({
         thing_id: z.number(),
         pending_upload_id: z.number(),
         files: z.array(FileInfo),
       }),
-      annotations: WRITE,
+      annotations: PUBLIC,
     },
     guard('thingiverse_upload_file', async (a, ctx) => {
       const signal = ctx.mcpReq.signal;
@@ -328,31 +345,59 @@ export function registerWriteTools(deps: ToolDeps) {
       const sources = [args.path, a.url, a.content_base64].filter((s) => s !== undefined);
       if (sources.length !== 1) throw new UserFacingError(sourceHelp);
 
+      // Validate the source before asking anything, so obviously bad input fails fast.
+      let real: string | undefined;
+      let b64: string | undefined;
+      if (args.path !== undefined) {
+        real = await resolveAllowedPath(args.path, config.uploadDirs);
+      } else if (a.url !== undefined) {
+        await assertPublicHttpsUrl(a.url);
+      } else {
+        b64 = (a.content_base64 ?? '').replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64))
+          throw new UserFacingError('content_base64 is not valid base64.');
+        if (Math.floor((b64.length * 3) / 4) > config.maxUploadBytes) throw tooLarge(config.maxUploadBytes);
+        if (!a.filename) throw new UserFacingError('filename is required with content_base64.');
+      }
+
+      // A URL fetch can carry data out in the URL itself, and files on a published thing are public
+      // at once, so both need the user's approval (the content may be steered by prompt injection).
+      const thing = toThingDetail(await client.get(`/things/${a.thing_id}`, { signal }));
+      if (thing.is_published || a.url !== undefined) {
+        const source =
+          real !== undefined
+            ? `the local file ${real}`
+            : a.url !== undefined
+              ? `${a.url} (the server will download it from ${new URL(a.url).host})`
+              : `base64 content (${formatBytes(Math.floor(((b64 ?? '').length * 3) / 4))})`;
+        const where = thing.is_published
+          ? `the PUBLIC thing ${a.thing_id} ("${thing.name}"), where anyone can download it`
+          : `your draft thing ${a.thing_id} ("${thing.name}")`;
+        const gate = requireConfirmation(
+          deps,
+          ctx,
+          `Upload ${a.filename ? `"${a.filename}" ` : ''}from ${source} to ${where}?`,
+          a.confirm,
+        );
+        if (!gate.proceed) return gate.result;
+      }
+
       let bytes: Uint8Array;
       let name: string;
-      if (args.path !== undefined) {
-        const real = await resolveAllowedPath(args.path, config.uploadDirs);
-        const info = await stat(real);
-        if (!info.isFile()) throw new UserFacingError('path must point to a file.');
-        if (info.size > config.maxUploadBytes) throw tooLarge(config.maxUploadBytes);
-        bytes = new Uint8Array(await readFile(real));
-        name = path.basename(real);
+      if (real !== undefined) {
+        ({ bytes, name } = await readLocalFile(real, config.maxUploadBytes));
       } else if (a.url !== undefined) {
         const res = await safeFetchBytes(a.url, {
           maxBytes: config.maxUploadBytes,
           timeoutMs: 120_000,
           signal,
+          fetch: deps.fetch,
         });
         bytes = res.bytes;
-        name = decodeURIComponent(path.posix.basename(res.finalUrl.pathname)) || 'upload';
+        name = safeDecode(path.posix.basename(res.finalUrl.pathname)) || 'upload';
       } else {
-        const b64 = (a.content_base64 ?? '').replace(/\s+/g, '');
-        if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64))
-          throw new UserFacingError('content_base64 is not valid base64.');
-        if (Math.floor((b64.length * 3) / 4) > config.maxUploadBytes) throw tooLarge(config.maxUploadBytes);
-        bytes = new Uint8Array(Buffer.from(b64, 'base64'));
-        if (!a.filename) throw new UserFacingError('filename is required with content_base64.');
-        name = a.filename;
+        bytes = new Uint8Array(Buffer.from(b64 ?? '', 'base64'));
+        name = a.filename ?? 'upload';
       }
       if (bytes.byteLength === 0) throw new UserFacingError('The file is empty.');
       const filename = sanitizeFileName(a.filename ?? name, 'upload');
@@ -379,6 +424,50 @@ export function registerWriteTools(deps: ToolDeps) {
       });
     }),
   );
+}
+
+/**
+ * Read an already-resolved local file. Type and size checks and the read all use one open handle,
+ * opened without following a symlink, and the path must still resolve to that same file, so a
+ * path swapped between the allow-list check and the read is refused.
+ */
+async function readLocalFile(real: string, maxBytes: number): Promise<{ bytes: Uint8Array; name: string }> {
+  const handle = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(() => {
+    throw new UserFacingError('The file changed while it was being checked. Please retry.');
+  });
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new UserFacingError('path must point to a file.');
+    if (info.size > maxBytes) throw tooLarge(maxBytes);
+    const [again, current] = await Promise.all([
+      realpath(real).catch(() => undefined),
+      stat(real).catch(() => undefined),
+    ]);
+    if (again !== real || !current || current.ino !== info.ino || current.dev !== info.dev) {
+      throw new UserFacingError('The file changed while it was being checked. Please retry.');
+    }
+    return { bytes: new Uint8Array(await handle.readFile()), name: path.basename(real) };
+  } finally {
+    await handle.close();
+  }
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+/** Short, readable preview of the fields an update will change. */
+function previewFields(body: Record<string, unknown>): string {
+  return Object.entries(body)
+    .map(([k, v]) => {
+      const text = Array.isArray(v) ? v.join(', ') : String(v);
+      return `${k}: ${text.length > 500 ? `${text.slice(0, 500)}… (${text.length} characters)` : text}`;
+    })
+    .join('\n');
 }
 
 function tooLarge(max: number) {

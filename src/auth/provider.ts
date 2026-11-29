@@ -9,19 +9,35 @@ import type { Request, Response } from 'express';
 import type { Config } from '../config.js';
 import { logger } from '../logger.js';
 import type { StatelessClientsStore } from './clients.js';
+import {
+  bindingMatches,
+  browserBinding,
+  CONSENT_PAGE_CSP,
+  consentCookieName,
+  renderConsentPage,
+  setBindingCookie,
+} from './consent.js';
 import { InvalidSealedToken, ReplayGuard, type Sealed, type TokenSealer } from './crypto.js';
 
 type Client = Parameters<OAuthServerProvider['authorize']>[0];
 type AuthorizeParams = Parameters<OAuthServerProvider['authorize']>[1];
 type Tokens = Awaited<ReturnType<OAuthServerProvider['exchangeAuthorizationCode']>>;
 
-interface StateClaims extends Sealed {
+/** The MCP client's authorization request, carried through consent and the Thingiverse round trip. */
+interface AuthRequest {
   client_id: string;
   redirect_uri: string;
   code_challenge: string;
   state?: string;
   resource: string;
   scopes?: string[];
+}
+
+interface StateClaims extends Sealed, AuthRequest {}
+
+interface ConsentClaims extends Sealed {
+  request: AuthRequest;
+  binding: string;
 }
 
 interface CodeClaims extends Sealed {
@@ -31,6 +47,8 @@ interface CodeClaims extends Sealed {
   resource: string;
   tv: string;
   user_id?: string;
+  /** When the user signed in at Thingiverse (seconds); caps how long refreshing works. */
+  auth_time: number;
   scopes?: string[];
 }
 
@@ -39,10 +57,14 @@ interface TokenClaims extends Sealed {
   resource: string;
   tv: string;
   user_id?: string;
+  /** Missing on tokens issued before the session cap existed; their clock starts at their own `iat`. */
+  auth_time?: number;
 }
 
 export const CALLBACK_PATH = '/oauth/thingiverse/callback';
+export const CONSENT_PATH = '/oauth/consent';
 const STATE_TTL = 10 * 60;
+const CONSENT_TTL = 10 * 60;
 const CODE_TTL = 2 * 60;
 
 /**
@@ -57,6 +79,7 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
   /** The final redirect to the client comes from our callback, which appends `iss` itself. */
   readonly authorizationResponseIssParameterSupported = true;
   private readonly codes = new ReplayGuard();
+  private readonly consents = new ReplayGuard();
 
   constructor(
     private readonly config: Config & { oauth: { enabled: true } },
@@ -87,25 +110,99 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
     return expected;
   }
 
+  private get secureCookies(): boolean {
+    return this.config.http.publicUrl.protocol === 'https:';
+  }
+
+  /**
+   * First leg: show our own consent page naming the client and its redirect target. Only an
+   * approval on that page (see `consent`) sends the browser on to Thingiverse.
+   */
   async authorize(client: Client, params: AuthorizeParams, res: Response): Promise<void> {
     const resource = this.checkResource(params.resource);
-    const state = await this.sealer.seal(
-      'tv-state',
-      {
-        client_id: client.client_id,
-        redirect_uri: params.redirectUri,
-        code_challenge: params.codeChallenge,
-        state: params.state,
-        resource,
-        scopes: params.scopes,
-      },
-      STATE_TTL,
-    );
+    const cookieName = consentCookieName(this.secureCookies);
+    const binding = browserBinding(res.req, cookieName);
+    const request: AuthRequest = {
+      client_id: client.client_id,
+      redirect_uri: params.redirectUri,
+      code_challenge: params.codeChallenge,
+      state: params.state,
+      resource,
+      scopes: params.scopes,
+    };
+    const consentToken = await this.sealer.seal('tv-consent', { request, binding }, CONSENT_TTL);
+    setBindingCookie(res, cookieName, binding, this.secureCookies);
+    res.setHeader('Content-Security-Policy', CONSENT_PAGE_CSP);
+    res
+      .status(200)
+      .type('html')
+      .send(
+        renderConsentPage({
+          clientName: client.client_name,
+          clientId: client.client_id,
+          redirectUri: params.redirectUri,
+          consentToken,
+          action: new URL(CONSENT_PATH, this.config.http.publicUrl).pathname,
+        }),
+      );
+  }
+
+  /** Express handler for the consent form (POST, urlencoded). */
+  readonly consent = async (req: Request, res: Response): Promise<void> => {
+    res.setHeader('Cache-Control', 'no-store');
+    const reject = (status: number, text: string) => void res.status(status).type('text/plain').send(text);
+
+    const origin = req.headers.origin;
+    if (origin && origin !== 'null' && origin !== this.config.http.publicUrl.origin) {
+      return reject(403, 'Cross-site consent submissions are not allowed.');
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const raw = typeof body.consent === 'string' ? body.consent : '';
+    let ct: ConsentClaims;
+    try {
+      ct = await this.sealer.open<ConsentClaims>(raw, 'tv-consent');
+    } catch {
+      return reject(400, 'Invalid or expired sign-in attempt. Please start again from your MCP client.');
+    }
+    if (!bindingMatches(req, consentCookieName(this.secureCookies), ct.binding)) {
+      return reject(
+        400,
+        'This approval did not come from the page shown in this browser. Please start again from your MCP client.',
+      );
+    }
+    if (!this.consents.use(ct.jti, ct.exp)) {
+      return reject(
+        400,
+        'This sign-in attempt was already answered. Please start again from your MCP client.',
+      );
+    }
+
+    if (body.decision !== 'allow') {
+      this.redirectBack(res, ct.request, {
+        error: 'access_denied',
+        error_description: 'The user denied access.',
+      });
+      return;
+    }
+    const state = await this.sealer.seal('tv-state', { ...ct.request }, STATE_TTL);
     const url = new URL('/login/oauth/authorize', this.config.thingiverse.webUrl);
     url.searchParams.set('client_id', this.config.oauth.clientId);
     url.searchParams.set('redirect_uri', this.callbackUrl);
     url.searchParams.set('response_type', 'code');
     url.searchParams.set('state', state);
+    res.redirect(303, url.href);
+  };
+
+  /** Final redirect to the MCP client, with its state and our issuer (RFC 9207). */
+  private redirectBack(
+    res: Response,
+    st: { redirect_uri: string; state?: string },
+    params: Record<string, string | undefined>,
+  ) {
+    const url = new URL(st.redirect_uri);
+    for (const [k, v] of Object.entries({ ...params, state: st.state, iss: this.issuer })) {
+      if (v !== undefined) url.searchParams.set(k, v);
+    }
     res.redirect(302, url.href);
   }
 
@@ -123,13 +220,7 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
         .send('Invalid or expired sign-in attempt. Please start again from your MCP client.');
       return;
     }
-    const back = (params: Record<string, string | undefined>) => {
-      const url = new URL(st.redirect_uri);
-      for (const [k, v] of Object.entries({ ...params, state: st.state, iss: this.issuer })) {
-        if (v !== undefined) url.searchParams.set(k, v);
-      }
-      res.redirect(302, url.href);
-    };
+    const back = (params: Record<string, string | undefined>) => this.redirectBack(res, st, params);
 
     const code = typeof req.query.code === 'string' ? req.query.code : undefined;
     if (!code) {
@@ -149,6 +240,7 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
           scopes: st.scopes,
           tv,
           user_id: userId,
+          auth_time: Math.floor(Date.now() / 1000),
         },
         CODE_TTL,
       );
@@ -182,7 +274,7 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
     const boundResource = this.checkResource(resource ?? code.resource);
     if (!this.codes.use(code.jti, code.exp))
       throw new InvalidGrantError('Authorization code was already used');
-    return this.issueTokens(client.client_id, boundResource, code.tv, code.user_id);
+    return this.issueTokens(client.client_id, boundResource, code.tv, code.user_id, code.auth_time);
   }
 
   async exchangeRefreshToken(
@@ -200,7 +292,12 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
     if (rt.client_id !== client.client_id)
       throw new InvalidGrantError('Refresh token was issued to another client');
     const boundResource = this.checkResource(resource ?? rt.resource);
-    return this.issueTokens(client.client_id, boundResource, rt.tv, rt.user_id);
+    // Stateless refresh tokens cannot be revoked one by one, so a session has a hard end.
+    const authTime = rt.auth_time ?? rt.iat;
+    if (Math.floor(Date.now() / 1000) >= authTime + this.config.oauth.maxSessionSeconds) {
+      throw new InvalidGrantError('The session has ended. Please sign in with Thingiverse again.');
+    }
+    return this.issueTokens(client.client_id, boundResource, rt.tv, rt.user_id, authTime);
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
@@ -232,15 +329,18 @@ export class ThingiverseOAuthProvider implements OAuthServerProvider {
     clientId: string,
     resource: string,
     tv: string,
-    userId?: string,
+    userId: string | undefined,
+    authTime: number,
   ): Promise<Tokens> {
-    const { accessTokenTtlSeconds, refreshTokenTtlSeconds } = this.config.oauth;
-    const claims = { client_id: clientId, resource, tv, user_id: userId };
+    const { accessTokenTtlSeconds, refreshTokenTtlSeconds, maxSessionSeconds } = this.config.oauth;
+    const remaining = Math.max(1, authTime + maxSessionSeconds - Math.floor(Date.now() / 1000));
+    const accessTtl = Math.min(accessTokenTtlSeconds, remaining);
+    const claims = { client_id: clientId, resource, tv, user_id: userId, auth_time: authTime };
     return {
-      access_token: await this.sealer.seal('mcp-at', claims, accessTokenTtlSeconds),
+      access_token: await this.sealer.seal('mcp-at', claims, accessTtl),
       token_type: 'Bearer',
-      expires_in: accessTokenTtlSeconds,
-      refresh_token: await this.sealer.seal('mcp-rt', claims, refreshTokenTtlSeconds),
+      expires_in: accessTtl,
+      refresh_token: await this.sealer.seal('mcp-rt', claims, Math.min(refreshTokenTtlSeconds, remaining)),
     };
   }
 

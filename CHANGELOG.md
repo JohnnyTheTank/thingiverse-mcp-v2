@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- OAuth: `/authorize` shows a consent page naming the MCP client and where the sign-in is sent back to, before
+  redirecting to Thingiverse. Approval is bound to the browser with a `SameSite=Strict` cookie. Without it, anyone
+  could register a client and send a victim a sign-in link that hands them the victim's account.
+- Changing a published thing, uploading to a published thing and uploading from a URL now ask for confirmation.
+  `thingiverse_post_comment`, `thingiverse_publish_thing`, `thingiverse_update_thing` and
+  `thingiverse_upload_file` are marked `destructiveHint`, so clients without elicitation put them in front of the
+  user. The server instructions tell the model to treat Thingiverse content as data, not instructions.
+- Downloads and URL uploads check the address the connection actually uses, so DNS rebinding cannot reach private
+  networks. More non-public ranges are blocked (6to4, NAT64 local use, Teredo, documentation ranges).
+- Downloads are marked as coming from the internet (`com.apple.quarantine` on macOS, Mark of the Web on Windows),
+  stay inside the download folder even through symlinked subfolders, and warn about executable file types.
+- Local uploads read the file through one handle opened without following symlinks, and refuse files that changed
+  after the allow-list check.
+- OAuth sessions end `MAX_SESSION_SECONDS` after sign-in (default 90 days); refreshing no longer extends them.
+- Client ID Metadata Documents may only name https, loopback http or native-app redirect URIs.
+- The `/mcp` rate limit is keyed by Thingiverse user instead of the client id a client chooses itself.
+- CI pins GitHub Actions to commit SHAs.
+
+### Fixed
+
+- `thingiverse_download_file`, uploads from a URL and Client ID Metadata Documents failed for every host with an
+  IPv4 address ("resolves to a non-public address"). Node's `BlockList` checks IPv4 addresses against the
+  `::ffff:0:0/96` rule, which blocked all of IPv4.
+
 ## [1.0.2] - 2026-11-29
 
 ### Added

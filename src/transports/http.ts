@@ -85,9 +85,17 @@ export function createHttpApp(config: Config, opts: HttpAppOptions = {}) {
     limit: 300,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    keyGenerator: (req) =>
-      (req as Request & { auth?: { clientId?: string } }).auth?.clientId ??
-      ipKeyGenerator(req.ip ?? '0.0.0.0'),
+    // Per Thingiverse user when known: client ids are chosen by the client (CIMD/DCR), so keying
+    // on them alone would let one user spread requests over many self-made clients.
+    keyGenerator: (req) => {
+      const auth = (
+        req as Request & { auth?: { clientId?: string; extra?: { thingiverseUserId?: unknown } } }
+      ).auth;
+      const userId = auth?.extra?.thingiverseUserId;
+      if (typeof userId === 'string' && userId) return `user:${userId}`;
+      if (auth?.clientId) return `client:${auth.clientId}`;
+      return ipKeyGenerator(req.ip ?? '0.0.0.0');
+    },
   });
 
   app.all('/mcp', auth, limiter, (req, res) => void node(req, res, req.body));

@@ -207,12 +207,30 @@ What layer height and infill does thing 763622 recommend?
 Set `THINGIVERSE_READ_ONLY=true` to register only the read tools. Likes, comments, uploads and deletions are then
 not available at all. This is a good default for shared or unattended setups.
 
-### Destructive actions ask first
+A Thingiverse access token has no scopes: whoever holds it can do everything your account can, including
+deleting your things. If you only want to search and download, use read-only mode.
 
-Deleting things or files, publishing and posting public comments always need your confirmation:
+### Destructive and public actions ask first
+
+These actions always need your confirmation:
+
+- deleting things or files
+- publishing a thing
+- posting a public comment
+- changing a published thing
+- uploading a file to a published thing
+- any upload from a URL
+
+How the confirmation works:
 
 - If your client supports elicitation, it shows a confirmation dialog.
 - Otherwise the tool refuses until the model passes `confirm: true`, which it should do only after you approve.
+  These tools are marked `destructiveHint`, so clients put them in front of you for approval. Do not set them to
+  "always allow".
+
+Descriptions, comments and files on Thingiverse come from other people and may contain instructions aimed at your
+assistant (prompt injection). The confirmations above are there so that such text cannot change your account or
+send your data anywhere without you seeing it first.
 
 ### Add a rule
 
@@ -292,9 +310,11 @@ structured output that matches its `outputSchema`.
 - `thingiverse_create_thing`: create an unpublished draft.
   - `name`, `license`, `category` (required)
   - `description`, `instructions`, `is_wip`, `tags`, `remix_of` (optional)
-- `thingiverse_update_thing`: change fields of your thing. `tags` replaces all tags.
+- `thingiverse_update_thing` ⚠️: change fields of your thing. `tags` replaces all tags. Asks for confirmation when
+  the thing is published.
   - `thing_id` (required), plus any of the create fields
-- `thingiverse_upload_file`: upload a model file or image to your thing.
+- `thingiverse_upload_file` ⚠️: upload a model file or image to your thing. Asks for confirmation when the thing is
+  published or the source is a URL.
   - `thing_id` (required)
   - exactly one of `path` (stdio only, inside `THINGIVERSE_UPLOAD_DIRS`), `url` (public https) or
     `content_base64`
@@ -334,6 +354,7 @@ All settings are environment variables. [`.env.example`](.env.example) documents
 | `PUBLIC_URL` | `http://HOST:PORT` | Public base URL. Must be https for OAuth outside localhost. |
 | `MCP_API_KEY` | — | Shared bearer secret for `/mcp`. |
 | `THINGIVERSE_CLIENT_ID` / `THINGIVERSE_CLIENT_SECRET` / `AUTH_SECRET` | — | Enable OAuth in HTTP mode. |
+| `MAX_SESSION_SECONDS` | 90 days | OAuth: how long after signing in tokens can be refreshed. Then users sign in again. |
 | `LOG_LEVEL` | `info` | Log level. Logs go to stderr. |
 
 ## 📐 MCP 2026-07-28 Compliance
@@ -359,16 +380,38 @@ All settings are environment variables. [`.env.example`](.env.example) documents
 
 ## 🔒 Security
 
-- **Confirmation** for destructive and public actions (see [Important Tips](#destructive-actions-ask-first)).
-- **Local files:** uploads are only allowed from `THINGIVERSE_UPLOAD_DIRS`, never from hidden folders, and
-  symlinks are resolved first.
-- **Uploads by URL:** `https` only, no private or internal addresses (SSRF protection), with size and time limits.
-- **Downloads:** never overwrite existing files. The bearer token is never sent to the CDN.
-- **OAuth tokens:** Thingiverse tokens never reach the MCP client in plain text. They are encrypted (JWE, A256GCM)
-  inside the server's own tokens, which are bound to the resource URL.
+- **Your token:**
+  - A Thingiverse access token gives full access to your account; see [read-only mode](#start-in-read-only-mode).
+  - The token stays on your machine (stdio) or inside the server's encrypted tokens (OAuth). It is sent only to
+    `api.thingiverse.com`, never to download CDNs.
+- **Pin the version you run.** `npx -y thingiverse-mcp-v2` always fetches the newest release. To update on your own
+  terms, name a version, e.g. `npx -y thingiverse-mcp-v2@<version>` (see the [changelog](CHANGELOG.md)).
+- **Confirmation** for destructive and public actions, and for uploads that fetch a URL (see
+  [Important Tips](#destructive-and-public-actions-ask-first)).
+- **Content from Thingiverse is untrusted.** The server tells the model to treat names, descriptions, comments and
+  files as data, not instructions.
+- **Local files:**
+  - Uploads are only allowed from `THINGIVERSE_UPLOAD_DIRS`, never from hidden folders, and symlinks are resolved
+    first. Keep that list narrow, e.g. a models folder, not your home folder.
+  - Downloads stay inside `THINGIVERSE_DOWNLOAD_DIR`, even through symlinked subfolders, and never overwrite
+    existing files.
+  - Downloaded files are marked as coming from the internet, like a browser does (`com.apple.quarantine` on
+    macOS, Mark of the Web on Windows), so the OS checks them before they are first opened.
+  - Files that can run code (`.exe`, `.command`, `.sh`, …) come with a warning.
+- **Uploads by URL:**
+  - `https` only, with size and time limits.
+  - No private or internal addresses (SSRF protection). This is checked before the request and again on the
+    address the connection actually uses, so DNS rebinding cannot reach your local network.
+- **OAuth:**
+  - Before sending you to Thingiverse, the server shows its own consent page naming the MCP client and where the
+    sign-in will be sent back to. Approval is bound to your browser, so a link from someone else cannot sign you
+    in to their client.
+  - Thingiverse tokens never reach the MCP client in plain text. They are encrypted (JWE, A256GCM) inside the
+    server's own tokens, which are bound to the resource URL.
+  - Sessions end `MAX_SESSION_SECONDS` after signing in (default 90 days).
 - **HTTP hardening:**
   - DNS-rebinding protection through Host and Origin validation
-  - rate limiting on `/mcp`
+  - rate limiting on `/mcp`, per Thingiverse user
   - request body limits
   - logs on stderr only, with tokens redacted
 
@@ -378,7 +421,8 @@ All settings are environment variables. [`.env.example`](.env.example) documents
 Thingiverse supports only a classic OAuth2 web flow: no PKCE, no metadata and no resource indicators. So this
 server acts as the authorization server for MCP clients and delegates the login itself to Thingiverse:
 
-1. The MCP client is sent to `/authorize`. The server redirects it to Thingiverse with an encrypted state.
+1. The MCP client is sent to `/authorize`. The server shows a consent page naming the client and its redirect
+   target. Only after the user approves it does the server redirect to Thingiverse with an encrypted state.
 2. Thingiverse redirects back to `/oauth/thingiverse/callback`. The server exchanges the code with the client
    secret and checks via `tokeninfo` that the token was issued to this app.
 3. The server issues its own short-lived authorization code, then access and refresh tokens. These are encrypted,
@@ -406,9 +450,10 @@ npm run inspect      # MCP Inspector against dist/index.js
   also logged to stderr. It does not try to get around the challenge; retry later, or ask Thingiverse support to
   allow API traffic for your app and quote the Ray ID.
 - **Refresh tokens and authorization codes:**
-  - Refresh tokens are stateless and cannot be revoked one by one. Rotating `AUTH_SECRET` revokes all of them.
-  - Single use of authorization codes is enforced per process. With several replicas, rely on PKCE and the
-    2-minute code lifetime.
+  - Refresh tokens are stateless and cannot be revoked one by one. They stop working `MAX_SESSION_SECONDS` after
+    sign-in; rotating `AUTH_SECRET` revokes all of them at once.
+  - Single use of authorization codes and consent approvals is enforced per process. Run one instance; with several
+    replicas, rely on PKCE and the 2-minute code lifetime.
 - **Client ID Metadata Documents** must be served from public `https` URLs.
 - **Elicitation:** 2025-era clients over stateless HTTP cannot receive elicitation requests. They use the
   `confirm: true` fallback instead.

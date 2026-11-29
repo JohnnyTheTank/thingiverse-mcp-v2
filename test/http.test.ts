@@ -116,20 +116,24 @@ describe('OAuth bridge', () => {
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const redirectUri = 'http://127.0.0.1:9999/callback';
 
-  async function login(base: string) {
+  async function register(base: string, name = 'Test') {
     const reg = await fetch(`${base}/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         redirect_uris: [redirectUri],
         token_endpoint_auth_method: 'none',
-        client_name: 'Test',
+        client_name: name,
       }),
     });
     expect(reg.status).toBe(201);
     const { client_id } = (await reg.json()) as { client_id: string };
     expect(client_id).toMatch(/^dcr\./);
+    return client_id;
+  }
 
+  /** GET /authorize: returns the consent page's token and the browser-binding cookie. */
+  async function openConsent(base: string, client_id: string) {
     const authorize = new URL(`${base}/authorize`);
     for (const [k, v] of Object.entries({
       client_id,
@@ -142,8 +146,37 @@ describe('OAuth bridge', () => {
     })) {
       authorize.searchParams.set(k, v);
     }
-    const toTv = await fetch(authorize, { redirect: 'manual' });
-    expect(toTv.status).toBe(302);
+    const page = await fetch(authorize, { redirect: 'manual' });
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const html = await page.text();
+    const consent = html.match(/name="consent" value="([^"]+)"/)?.[1] ?? '';
+    expect(consent).not.toBe('');
+    const cookie = (page.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect(cookie).toMatch(/^tvmcp_consent=/);
+    expect(page.headers.get('set-cookie')).toMatch(/HttpOnly/i);
+    expect(page.headers.get('set-cookie')).toMatch(/SameSite=Strict/i);
+    return { html, consent, cookie };
+  }
+
+  const submitConsent = (
+    base: string,
+    consent: string,
+    decision: 'allow' | 'deny',
+    headers: Record<string, string> = {},
+  ) =>
+    fetch(`${base}/oauth/consent`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+      body: new URLSearchParams({ consent, decision }),
+    });
+
+  async function login(base: string) {
+    const client_id = await register(base);
+    const { consent, cookie } = await openConsent(base, client_id);
+    const toTv = await submitConsent(base, consent, 'allow', { cookie, origin: base });
+    expect(toTv.status).toBe(303);
     const tvUrl = new URL(toTv.headers.get('location') ?? '');
     expect(tvUrl.origin + tvUrl.pathname).toBe('https://www.thingiverse.com/login/oauth/authorize');
     expect(tvUrl.searchParams.get('client_id')).toBe('tv-client');
@@ -256,5 +289,49 @@ describe('OAuth bridge', () => {
     expect(((await res.json()) as { error: string }).error).toBe('invalid_target');
 
     await expect(mcpClient(base, 'not-a-token')).rejects.toThrow();
+  });
+
+  it('shows a consent page naming the client and where it sends the user back to', async () => {
+    const base = await start(env, tv.fetch);
+    const client_id = await register(base, '<script>alert(1)</script>');
+    const { html } = await openConsent(base, client_id);
+    expect(html).toContain('127.0.0.1:9999');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('registered dynamically');
+  });
+
+  it('sends access_denied back when the user denies', async () => {
+    const base = await start(env, tv.fetch);
+    const { consent, cookie } = await openConsent(base, await register(base));
+    const res = await submitConsent(base, consent, 'deny', { cookie });
+    expect(res.status).toBe(302);
+    const back = new URL(res.headers.get('location') ?? '');
+    expect(back.origin + back.pathname).toBe(redirectUri);
+    expect(back.searchParams.get('error')).toBe('access_denied');
+    expect(back.searchParams.get('state')).toBe('xyz');
+    expect(back.searchParams.get('code')).toBeNull();
+  });
+
+  it('rejects approvals without the browser cookie, from another site, or twice', async () => {
+    const base = await start(env, tv.fetch);
+    const { consent, cookie } = await openConsent(base, await register(base));
+
+    // An attacker who fetched the consent page themselves cannot make a victim's browser submit it.
+    expect((await submitConsent(base, consent, 'allow')).status).toBe(400);
+    expect(
+      (
+        await submitConsent(base, consent, 'allow', {
+          cookie: 'tvmcp_consent=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await submitConsent(base, consent, 'allow', { cookie, origin: 'https://evil.example' })).status,
+    ).toBe(403);
+    expect((await submitConsent(base, 'garbage', 'allow', { cookie })).status).toBe(400);
+
+    expect((await submitConsent(base, consent, 'allow', { cookie })).status).toBe(303);
+    expect((await submitConsent(base, consent, 'allow', { cookie })).status).toBe(400);
   });
 });

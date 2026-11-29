@@ -20,6 +20,8 @@ export interface ToolDeps {
   server: McpServer;
   client: ThingiverseClient;
   config: Config;
+  /** Injected by tests only; downloads and URL uploads otherwise use the public-only fetch. */
+  fetch?: typeof fetch;
 }
 
 /** Annotation presets. Every tool talks to an external service, so `openWorldHint` is always true. */
@@ -31,6 +33,13 @@ export const WRITE = {
   openWorldHint: true,
 } as const;
 export const WRITE_IDEMPOTENT = { ...WRITE, idempotentHint: true } as const;
+/**
+ * Public or overwriting actions (comments, publishing, edits and uploads that can reach a public
+ * thing). Marked destructive on purpose: clients put destructive tools in front of the user for
+ * approval, and that approval is the only human checkpoint on clients without elicitation, where
+ * the model could otherwise pass `confirm: true` on its own.
+ */
+export const PUBLIC = { ...WRITE, destructiveHint: true } as const;
 export const DESTRUCTIVE = {
   readOnlyHint: false,
   destructiveHint: true,
