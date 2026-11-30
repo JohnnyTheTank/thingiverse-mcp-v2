@@ -6,6 +6,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![CI](https://github.com/JohnnyTheTank/thingiverse-mcp-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/JohnnyTheTank/thingiverse-mcp-v2/actions/workflows/ci.yml)
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+[![Thingiverse MCP on mcprush](https://mcprush.com/badge/thingiverse-mcp/score.svg)](https://mcprush.com/to/thingiverse-mcp?ref=badge)
 
 ## ❌ Without Thingiverse MCP
 
