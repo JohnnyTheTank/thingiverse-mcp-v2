@@ -8,6 +8,9 @@
 [![MIT licensed](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 [![Thingiverse MCP on mcprush](https://mcprush.com/badge/thingiverse-mcp/score.svg)](https://mcprush.com/to/thingiverse-mcp?ref=badge)
 
+> [!WARNING]
+> **Thingiverse is currently blocking all automated (bot) requests, including those from this MCP server.** Calls to the Thingiverse API may fail until this is resolved. We are working on a solution and will publish an update here as soon as it is available.
+
 ## ❌ Without Thingiverse MCP
 
 When you ask an assistant for something to print, it can only guess from memory:
